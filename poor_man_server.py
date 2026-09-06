@@ -28,8 +28,12 @@ class PoorManServer:
         self.root_dir = config["poor_man_message_queue_root"]
         self.init_config_path = config["poor_man_message_init_config"]
         self.db_path = config["poor_man_db_path"]
+        self.persistent_db = config["poor_man_persistent_db"]
 
     def setup_db(self):
+        if not self.persistent_db and os.path.exists(self.db_path):
+            os.remove(self.db_path)
+
         with open(self.init_config_path) as f:
             init_config = json.load(f)
 
