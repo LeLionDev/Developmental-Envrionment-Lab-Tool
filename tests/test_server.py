@@ -27,6 +27,7 @@ class PoorManServerTestCase(unittest.TestCase):
                 "poor_man_message_queue_root": self.queue_dir,
                 "poor_man_message_init_config": init_config_path,
                 "poor_man_db_path": self.db_path,
+                "poor_man_persistent_db": False
             }, f)
 
         self.server = PoorManServer(config_path)
