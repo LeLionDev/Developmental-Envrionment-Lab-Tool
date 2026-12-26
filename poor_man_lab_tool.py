@@ -29,13 +29,6 @@ WINDOW_CORNER = _config.get("poor_man_window_corner", DEFAULT_WINDOW_CORNER)
 if WINDOW_CORNER not in WINDOW_CORNERS:
     WINDOW_CORNER = DEFAULT_WINDOW_CORNER
 
-def save_window_corner(corner):
-    _config["poor_man_window_corner"] = corner
-    tmp_path = CONFIG_PATH + ".tmp"
-    with open(tmp_path, "w") as f:
-        json.dump(_config, f, indent=4)
-    os.replace(tmp_path, CONFIG_PATH)
-
 CURRENT_USER = get_user.get_display_name()
 
 root = Tk(className="Lab Tools")
@@ -64,56 +57,6 @@ def apply_window_geometry():
     y = 10 if "top" in WINDOW_CORNER else screen_height - window_height - 50
 
     root.geometry(f"{window_width}x{window_height}+{x}+{y}")
-
-corner_picker = None
-
-def close_corner_picker():
-    global corner_picker
-    if corner_picker is not None:
-        corner_picker.destroy()
-        corner_picker = None
-
-def move_to_corner(corner):
-    global WINDOW_CORNER
-    WINDOW_CORNER = corner
-    save_window_corner(corner)
-    close_corner_picker()
-    apply_window_geometry()
-
-def show_corner_picker():
-    global corner_picker
-    if corner_picker is not None:
-        close_corner_picker()
-        return
-
-    corner_picker = Toplevel(root)
-    corner_picker.overrideredirect(True)
-    corner_picker.attributes("-topmost", True)
-    corner_picker.configure(bg="#2e2e2e")
-    corner_picker.bind("<FocusOut>", lambda e: close_corner_picker())
-
-    x = reset_btn.winfo_rootx() + reset_btn.winfo_width() // 2 - 45
-    y = reset_btn.winfo_rooty() + reset_btn.winfo_height()
-    corner_picker.geometry(f"90x60+{x}+{y}")
-
-    button_grid = {
-        "top_left": (0, 0), "top_right": (0, 1),
-        "bottom_left": (1, 0), "bottom_right": (1, 1),
-    }
-    button_label = {
-        "top_left": "↖", "top_right": "↗",
-        "bottom_left": "↙", "bottom_right": "↘",
-    }
-    for corner, (row, col) in button_grid.items():
-        btn = Button(corner_picker, text=button_label[corner],
-                     command=functools.partial(move_to_corner, corner),
-                     bg="#2e2e2e", fg="white", bd=0, highlightthickness=0,
-                     activebackground="#4a4a4a", activeforeground="white")
-        btn.grid(row=row, column=col, sticky="nsew")
-        corner_picker.grid_columnconfigure(col, weight=1)
-        corner_picker.grid_rowconfigure(row, weight=1)
-
-    corner_picker.focus_set()
 
 def run_background_command(args):
     def _run():

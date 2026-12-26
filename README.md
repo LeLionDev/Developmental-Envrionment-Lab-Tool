@@ -69,8 +69,7 @@ for your environment:
   directory. This is the one setting that matters most for correctness.
 - `poor_man_window_corner` -- client-only; which screen corner the window snaps to
   (`top_left`, `top_right`, `bottom_left`, or `bottom_right`). Optional -- defaults to
-  `bottom_right` if omitted, and the client rewrites this automatically whenever you use the
-  Reset corner picker.
+  `bottom_right` if omitted.
 
 Keep a real, filled-in copy of this file out of version control (it's environment-specific) --
 only the placeholder template belongs in the repo.
@@ -98,11 +97,8 @@ A small always-on-top window appears showing each lab: green means free, red mea
 (with the occupant's name shown underneath). Click a free lab's button to check it out; once
 you hold it, the same button becomes "Release".
 
-The toolbar above the labs has three buttons:
+The toolbar above the labs has two buttons:
 
-- **Reset** -- opens a small picker to snap the window to whichever screen corner you want
-  (top-left, top-right, bottom-left, bottom-right). The chosen corner is remembered in
-  `poor_man.json` and restored on the next launch.
 - **Kill All RDP** -- force-closes all `mstsc.exe` (Remote Desktop) processes on the client
   machine. Windows only.
 - **Stay on Top** -- toggles whether the window keeps reasserting itself above other windows.
@@ -132,7 +128,7 @@ that run it. Building and running it both work without admin rights.
 
 - Checkout is first-come-first-served; a lab can only be released by whoever currently holds
   it.
-- "Kill All RDP" and window corner-snapping are Windows-tested; the corner picker also works
+- "Kill All RDP" and window corner-snapping are Windows-tested; corner-snapping also works
   on Linux, but window-manager behavior can vary (Wayland compositors especially).
 - There's no client-driven setup flow; `init.json` is a static file the server reads at
   startup, not something sent from the GUI.
