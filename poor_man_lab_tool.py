@@ -23,12 +23,6 @@ ROOT_DIR = _config["poor_man_message_queue_root"]
 STATUS_PATH = os.path.join(ROOT_DIR, "status.json")
 LAST_MODIFIED = None
 
-WINDOW_CORNERS = ("top_left", "top_right", "bottom_left", "bottom_right")
-DEFAULT_WINDOW_CORNER = "bottom_right"
-WINDOW_CORNER = _config.get("poor_man_window_corner", DEFAULT_WINDOW_CORNER)
-if WINDOW_CORNER not in WINDOW_CORNERS:
-    WINDOW_CORNER = DEFAULT_WINDOW_CORNER
-
 CURRENT_USER = get_user.get_display_name()
 
 root = Tk(className="Lab Tools")
@@ -52,9 +46,9 @@ def apply_window_geometry():
     screen_width = root.winfo_screenwidth()
     screen_height = root.winfo_screenheight()
 
-    # 10px margin on left/right/top edges; 50px on bottom to clear the taskbar
-    x = 10 if "left" in WINDOW_CORNER else screen_width - window_width - 10
-    y = 10 if "top" in WINDOW_CORNER else screen_height - window_height - 50
+    # bottom-right corner: 10px margin on the right; 50px on bottom to clear the taskbar
+    x = screen_width - window_width - 10
+    y = screen_height - window_height - 50
 
     root.geometry(f"{window_width}x{window_height}+{x}+{y}")
 

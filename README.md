@@ -58,8 +58,7 @@ for your environment:
 {
     "poor_man_message_queue_root": "/path/to/your/shared/dir",
     "poor_man_message_init_config": "/path/to/your/shared/dir/init.json",
-    "poor_man_db_path": "/path/to/a/local/dir/poor_man.db",
-    "poor_man_window_corner": "bottom_right"
+    "poor_man_db_path": "/path/to/a/local/dir/poor_man.db"
 }
 ```
 
@@ -67,9 +66,6 @@ for your environment:
 - `poor_man_message_init_config` -- path to the `init.json` from step 2.
 - `poor_man_db_path` -- **must be on local disk on the server machine**, not inside the shared
   directory. This is the one setting that matters most for correctness.
-- `poor_man_window_corner` -- client-only; which screen corner the window snaps to
-  (`top_left`, `top_right`, `bottom_left`, or `bottom_right`). Optional -- defaults to
-  `bottom_right` if omitted.
 
 Keep a real, filled-in copy of this file out of version control (it's environment-specific) --
 only the placeholder template belongs in the repo.
