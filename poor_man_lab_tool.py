@@ -137,9 +137,6 @@ def toggle_topmost():
 toolbar = Frame(root, bg="#2e2e2e", height=30)
 toolbar.grid(row=0, column=0, columnspan=1, sticky="ew")  # widened to fit lab count once build_lab_widgets runs
 
-reset_btn = Button(toolbar, text=" 🔄 Reset ", command=show_corner_picker, bg="#2e2e2e", fg="white", bd=0, highlightthickness=0, activebackground="#4a4a4a", activeforeground="white")
-reset_btn.pack(side="right", fill="y", padx=2)
-
 kill_rdp_btn = Button(toolbar, text=" 💀 Kill All RDP ", command=kill_all_rdp, bg="#2e2e2e", fg="white", bd=0, highlightthickness=0, activebackground="#4a4a4a", activeforeground="white")
 kill_rdp_btn.pack(side="right", fill="y", padx=2)
 
