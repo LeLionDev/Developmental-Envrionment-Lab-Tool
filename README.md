@@ -174,8 +174,10 @@ A local build always shows version `dev`. Real version numbers come from CI.
 ### Builds and releases (GitHub Actions)
 
 The **Build executables** workflow (`.github/workflows/build-executables.yml`) builds the
-executables in two ways:
+executables in three ways:
 
+- **Pull request** -- every PR (and every push to one) builds automatically. Download the
+  `.exe` from the run's artifacts to test the change before merging.
 - **Manual run, any branch** -- builds the `.exe` and attaches it to the workflow run as a
   downloadable artifact, for testing a branch before merging:
   ```
