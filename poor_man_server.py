@@ -16,6 +16,8 @@ logger.addHandler(file_handler)
 
 
 class PoorManServer:
+    SUPPORTED_ACTIONS = ("checkout", "release", "force_release", "maintenance_on", "maintenance_off")
+
     def __init__(self, config_path):
         self.config_path = config_path
         self.read_config()
@@ -31,9 +33,6 @@ class PoorManServer:
         self.persistent_db = config["poor_man_persistent_db"]
 
     def setup_db(self):
-        if not self.persistent_db and os.path.exists(self.db_path):
-            os.remove(self.db_path)
-
         with open(self.init_config_path) as f:
             init_config = json.load(f)
 
@@ -43,15 +42,30 @@ class PoorManServer:
                 CREATE TABLE IF NOT EXISTS labs (
                     name TEXT PRIMARY KEY,
                     occupant TEXT,
-                    checked_out_at TEXT
+                    checked_out_at TEXT,
+                    maintenance INTEGER NOT NULL DEFAULT 0
                 )
                 """
             )
+            # persistent DBs created before maintenance existed won't have the column
+            columns = {r[1] for r in conn.execute("PRAGMA table_info(labs)")}
+            if "maintenance" not in columns:
+                conn.execute("ALTER TABLE labs ADD COLUMN maintenance INTEGER NOT NULL DEFAULT 0")
             for lab in init_config["labs"]:
                 conn.execute(
                     "INSERT OR IGNORE INTO labs (name, occupant, checked_out_at) VALUES (?, NULL, NULL)",
                     (lab,),
                 )
+            if not self.persistent_db:
+                # fresh start: drop occupants and labs no longer in init.json, but keep
+                # maintenance flags since they can mean a lab is actually broken
+                conn.execute("UPDATE labs SET occupant = NULL, checked_out_at = NULL")
+                labs = init_config["labs"]
+                if labs:
+                    placeholders = ",".join("?" * len(labs))
+                    conn.execute(f"DELETE FROM labs WHERE name NOT IN ({placeholders})", labs)
+                else:
+                    conn.execute("DELETE FROM labs")
         conn.close()
         logger.info(f"Set up db with labs: {init_config['labs']}")
 
@@ -72,7 +86,7 @@ class PoorManServer:
 
             if row is None:
                 logger.info(f"Rejected '{action}' for unknown lab '{lab}' from {user}")
-            elif action not in ("checkout", "release"):
+            elif action not in self.SUPPORTED_ACTIONS:
                 logger.info(f"Ignored unsupported action '{action}' from {user}")
             elif action == "checkout":
                 cursor = conn.execute(
@@ -83,6 +97,19 @@ class PoorManServer:
                     logger.info(f"{user} checked out {lab}")
                 else:
                     logger.info(f"{user} lost the race for {lab} (already occupied by {row[0]})")
+            elif action == "force_release":
+                cursor = conn.execute(
+                    "UPDATE labs SET occupant = NULL, checked_out_at = NULL WHERE name = ? AND occupant IS NOT NULL",
+                    (lab,),
+                )
+                if cursor.rowcount == 1:
+                    logger.info(f"{user} force-released {lab} from {row[0]}")
+                else:
+                    logger.info(f"{user} tried to force-release {lab} but it was already free")
+            elif action in ("maintenance_on", "maintenance_off"):
+                flag = 1 if action == "maintenance_on" else 0
+                conn.execute("UPDATE labs SET maintenance = ? WHERE name = ?", (flag, lab))
+                logger.info(f"{user} turned maintenance {'ON' if flag else 'OFF'} for {lab}")
             else:
                 cursor = conn.execute(
                     "UPDATE labs SET occupant = NULL, checked_out_at = NULL WHERE name = ? AND occupant = ?",
@@ -98,10 +125,13 @@ class PoorManServer:
 
     def export_snapshot(self):
         with sqlite3.connect(self.db_path) as conn:
-            rows = conn.execute("SELECT name, occupant FROM labs").fetchall()
+            rows = conn.execute("SELECT name, occupant, maintenance FROM labs").fetchall()
         conn.close()
 
-        status = {name: occupant for name, occupant in rows}
+        status = {
+            name: {"occupant": occupant, "maintenance": bool(maintenance)}
+            for name, occupant, maintenance in rows
+        }
         if status == self._last_status:
             return
 

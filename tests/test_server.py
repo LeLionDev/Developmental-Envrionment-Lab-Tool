@@ -52,6 +52,7 @@ class PoorManServerTestCase(unittest.TestCase):
         self.assertEqual(self.lab_row("lab2"), (None, None))
 
     def test_setup_db_is_idempotent(self):
+        self.server.persistent_db = True
         conn = sqlite3.connect(self.db_path)
         conn.execute("UPDATE labs SET occupant = 'alice' WHERE name = 'lab1'")
         conn.commit()
@@ -60,6 +61,38 @@ class PoorManServerTestCase(unittest.TestCase):
         self.server.setup_db()
 
         self.assertEqual(self.lab_row("lab1"), ("alice", None))
+
+    def test_setup_db_non_persistent_clears_occupancy(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("UPDATE labs SET occupant = 'alice', checked_out_at = 't0' WHERE name = 'lab1'")
+        conn.commit()
+        conn.close()
+
+        self.server.setup_db()
+
+        self.assertEqual(self.lab_row("lab1"), (None, None))
+
+    def test_maintenance_survives_non_persistent_restart(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("UPDATE labs SET occupant = 'alice', maintenance = 1 WHERE name = 'lab1'")
+        conn.commit()
+        conn.close()
+
+        self.server.setup_db()
+
+        self.assertEqual(self.lab_row("lab1"), (None, None))
+        self.assertEqual(self.lab_maintenance("lab1"), 1)
+
+    def test_non_persistent_restart_drops_labs_removed_from_init(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("INSERT INTO labs (name) VALUES ('old_lab')")
+        conn.commit()
+        conn.close()
+
+        self.server.setup_db()
+
+        self.assertIsNone(self.lab_row("old_lab"))
+        self.assertEqual(self.lab_row("lab1"), (None, None))
 
     def test_poll_root_finds_only_request_files(self):
         self.write_request("req_a.json", {})
@@ -144,7 +177,10 @@ class PoorManServerTestCase(unittest.TestCase):
         with open(os.path.join(self.queue_dir, "status.json")) as f:
             status = json.load(f)
 
-        self.assertEqual(status, {"lab1": "alice", "lab2": None})
+        self.assertEqual(status, {
+            "lab1": {"occupant": "alice", "maintenance": False},
+            "lab2": {"occupant": None, "maintenance": False},
+        })
 
     def test_export_snapshot_leaves_no_temp_file_behind(self):
         self.server.export_snapshot()
@@ -153,6 +189,105 @@ class PoorManServerTestCase(unittest.TestCase):
             sorted(os.listdir(self.queue_dir)),
             ["init.json", "status.json"],
         )
+
+
+    def lab_maintenance(self, lab):
+        conn = sqlite3.connect(self.db_path)
+        row = conn.execute("SELECT maintenance FROM labs WHERE name = ?", (lab,)).fetchone()
+        conn.close()
+        return row[0]
+
+    def checkout(self, user, lab):
+        self.server.process_message(self.write_request(f"req_co_{user}.json", {
+            "action": "checkout", "user": user, "lab": lab, "timestamp": "t1",
+        }))
+
+    def test_force_release_kicks_other_occupant(self):
+        self.checkout("alice", "lab1")
+        path = self.write_request("req_2.json", {
+            "action": "force_release", "user": "bob", "lab": "lab1", "timestamp": "t2",
+        })
+
+        self.server.process_message(path)
+
+        self.assertEqual(self.lab_row("lab1"), (None, None))
+        self.assertFalse(os.path.exists(path))
+
+    def test_force_release_on_free_lab_is_noop(self):
+        path = self.write_request("req_1.json", {
+            "action": "force_release", "user": "bob", "lab": "lab1", "timestamp": "t1",
+        })
+
+        self.server.process_message(path)
+
+        self.assertEqual(self.lab_row("lab1"), (None, None))
+        self.assertFalse(os.path.exists(path))
+
+    def test_maintenance_on_and_off(self):
+        self.server.process_message(self.write_request("req_1.json", {
+            "action": "maintenance_on", "user": "bob", "lab": "lab1", "timestamp": "t1",
+        }))
+        self.assertEqual(self.lab_maintenance("lab1"), 1)
+        self.assertEqual(self.lab_maintenance("lab2"), 0)
+
+        self.server.process_message(self.write_request("req_2.json", {
+            "action": "maintenance_off", "user": "bob", "lab": "lab1", "timestamp": "t2",
+        }))
+        self.assertEqual(self.lab_maintenance("lab1"), 0)
+
+    def test_maintenance_does_not_touch_occupant(self):
+        self.checkout("alice", "lab1")
+        self.server.process_message(self.write_request("req_1.json", {
+            "action": "maintenance_on", "user": "bob", "lab": "lab1", "timestamp": "t1",
+        }))
+
+        self.assertEqual(self.lab_row("lab1")[0], "alice")
+
+    def test_checkout_allowed_under_maintenance(self):
+        self.server.process_message(self.write_request("req_1.json", {
+            "action": "maintenance_on", "user": "bob", "lab": "lab1", "timestamp": "t1",
+        }))
+
+        self.checkout("alice", "lab1")
+
+        self.assertEqual(self.lab_row("lab1")[0], "alice")
+        self.assertEqual(self.lab_maintenance("lab1"), 1)
+
+    def test_maintenance_on_unknown_lab_is_rejected(self):
+        path = self.write_request("req_1.json", {
+            "action": "maintenance_on", "user": "bob", "lab": "nope", "timestamp": "t1",
+        })
+
+        self.server.process_message(path)
+
+        self.assertIsNone(self.lab_row("nope"))
+        self.assertFalse(os.path.exists(path))
+
+    def test_export_snapshot_reports_maintenance(self):
+        self.server.process_message(self.write_request("req_1.json", {
+            "action": "maintenance_on", "user": "bob", "lab": "lab2", "timestamp": "t1",
+        }))
+
+        self.server.export_snapshot()
+
+        with open(os.path.join(self.queue_dir, "status.json")) as f:
+            status = json.load(f)
+        self.assertEqual(status["lab2"], {"occupant": None, "maintenance": True})
+        self.assertEqual(status["lab1"], {"occupant": None, "maintenance": False})
+
+    def test_setup_db_migrates_db_without_maintenance_column(self):
+        os.remove(self.db_path)
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("CREATE TABLE labs (name TEXT PRIMARY KEY, occupant TEXT, checked_out_at TEXT)")
+        conn.execute("INSERT INTO labs VALUES ('lab1', 'alice', 't0')")
+        conn.commit()
+        conn.close()
+        self.server.persistent_db = True
+
+        self.server.setup_db()
+
+        self.assertEqual(self.lab_row("lab1"), ("alice", "t0"))
+        self.assertEqual(self.lab_maintenance("lab1"), 0)
 
 
 if __name__ == "__main__":

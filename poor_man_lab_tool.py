@@ -7,6 +7,7 @@ import threading
 import uuid
 from datetime import datetime
 from tkinter import *
+from tkinter import messagebox
 
 import get_user
 from _version import __version__
@@ -51,9 +52,11 @@ title = f"Lab Tools {__version__}"
 root.title(title)
 
 topmost_enabled = True
+dialog_open = False
 
 def reassert_topmost():
-    if topmost_enabled:
+    # skip while a dialog is up, otherwise re-raising root can bury the dialog behind it
+    if topmost_enabled and not dialog_open:
         root.attributes("-topmost", False)
         root.attributes("-topmost", True)
     root.after(3000, reassert_topmost)
@@ -183,12 +186,83 @@ def write_request(lab, action):
         json.dump(request, f)
     os.replace(tmp_path, final_path)
 
+def send_request(lab, action):
+    threading.Thread(target=write_request, args=(lab, action), daemon=True).start()
+
 def handle_click(lab, action, button):
     button.config(state="disabled")
-    threading.Thread(target=write_request, args=(lab, action), daemon=True).start()
+    send_request(lab, action)
 
 AVAILABLE_BG = "#2e7d32"
 OCCUPIED_BG = "#c62828"
+HAZARD_YELLOW = "#f9d71c"
+HAZARD_BLACK = "#111111"
+HAZARD_STRIPE_WIDTH = 8
+
+current_status = {}
+
+def lab_info(status, lab):
+    # Older servers export {lab: occupant}; newer ones export {lab: {"occupant", "maintenance"}}
+    info = status.get(lab)
+    if isinstance(info, dict):
+        return info.get("occupant"), info.get("maintenance", False)
+    return info, False
+
+def draw_hazard_stripes(canvas, text):
+    canvas.delete("all")
+    w, h = canvas.winfo_width(), canvas.winfo_height()
+    canvas.create_rectangle(0, 0, w, h, fill=HAZARD_YELLOW, outline="")
+    # diagonal black bands, like crime-scene / caution tape
+    for x in range(-h, w + h, HAZARD_STRIPE_WIDTH * 2):
+        canvas.create_polygon(x, h, x + HAZARD_STRIPE_WIDTH, h,
+                              x + HAZARD_STRIPE_WIDTH + h, 0, x + h, 0,
+                              fill=HAZARD_BLACK, outline="")
+    label = canvas.create_text(w // 2, h // 2, text=text, fill=HAZARD_YELLOW, font=("Arial", 10, "bold"))
+    x1, y1, x2, y2 = canvas.bbox(label)
+    backing = canvas.create_rectangle(x1 - 4, y1, x2 + 4, y2, fill=HAZARD_BLACK, outline="")
+    canvas.tag_lower(backing, label)
+
+def ask_yes_no(title, message, **kwargs):
+    global dialog_open
+    dialog_open = True
+    try:
+        root.lift()  # dialog is owned by root, so it stacks directly above it
+        return messagebox.askyesno(title, message, parent=root, **kwargs)
+    finally:
+        dialog_open = False
+
+def confirm_kick(lab, occupant, button):
+    if ask_yes_no("Force release", f"Kick {occupant} out of {lab}?"):
+        handle_click(lab, "force_release", button)
+
+def confirm_maintenance_checkout(lab, button):
+    if ask_yes_no("Lab under maintenance",
+                  f"{lab} is marked as UNDER MAINTENANCE and may not be fully functional.\n\n"
+                  "Check it out anyway?", icon="warning"):
+        handle_click(lab, "checkout", button)
+
+def show_lab_menu(lab, event):
+    occupant, maintenance = lab_info(current_status, lab)
+    button = lab_widgets[lab][2]
+
+    menu = Menu(root, tearoff=0)  # tearoff=0 removes the dashed "detach" line
+    if occupant is not None and occupant != CURRENT_USER:
+        menu.add_command(label=f"Kick {occupant}",
+                         command=functools.partial(confirm_kick, lab, occupant, button))
+    else:
+        menu.add_command(label="Kick", state="disabled")
+    menu.add_separator()
+    if maintenance:
+        menu.add_command(label="Clear maintenance",
+                         command=functools.partial(send_request, lab, "maintenance_off"))
+    else:
+        menu.add_command(label="⚠ Mark under maintenance",
+                         command=functools.partial(send_request, lab, "maintenance_on"))
+
+    try:
+        menu.tk_popup(event.x_root, event.y_root)
+    finally:
+        menu.grab_release()
 
 def build_lab_widgets(status):
     placeholder_label.grid_forget()
@@ -203,16 +277,41 @@ def build_lab_widgets(status):
         button = Button(root)
         button.grid(row=3, column=i, padx=(15, 15), pady=(0, 8), sticky="ew")
 
-        lab_widgets[lab] = (name_label, occupant_label, button)
+        # shares name_label's grid cell; swapped in when the lab is under maintenance
+        hazard = Canvas(root, width=1, height=name_label.winfo_reqheight(), highlightthickness=0)
+        hazard.grid(row=1, column=i, padx=(15, 15), pady=(8, 0), sticky="ew")
+        hazard.grid_remove()
+        hazard.bind("<Configure>", lambda e, c=hazard, t=f"⚠ {lab} ⚠": draw_hazard_stripes(c, t))
+
+        # Button-2 = middle click (Win/Linux), Button-3 = right click (Win/Linux); swapped on macOS
+        for widget in (name_label, hazard, occupant_label, button):
+            widget.bind("<Button-2>", functools.partial(show_lab_menu, lab))
+            widget.bind("<Button-3>", functools.partial(show_lab_menu, lab))
+
+        lab_widgets[lab] = (name_label, occupant_label, button, hazard)
 
     update_lab_widgets(status)
     apply_window_geometry()
 
 def update_lab_widgets(status):
-    for lab, (name_label, occupant_label, button) in lab_widgets.items():
-        occupant = status.get(lab)
+    global current_status
+    current_status = status
+    for lab, (name_label, occupant_label, button, hazard) in lab_widgets.items():
+        occupant, maintenance = lab_info(status, lab)
 
-        if occupant is None:
+        if maintenance:
+            name_label.grid_remove()
+            hazard.grid()
+        else:
+            hazard.grid_remove()
+            name_label.grid()
+
+        if occupant is None and maintenance:
+            name_label.config(bg=AVAILABLE_BG)
+            occupant_label.config(text="free (maintenance)")
+            button.config(text="⚠ Check Out", state="normal",
+                           command=functools.partial(confirm_maintenance_checkout, lab, button))
+        elif occupant is None:
             name_label.config(bg=AVAILABLE_BG)
             occupant_label.config(text="free")
             button.config(text="Check Out", state="normal",

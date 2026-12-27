@@ -59,7 +59,8 @@ for your environment:
     "poor_man_message_queue_root": "/path/to/your/shared/dir",
     "poor_man_message_init_config": "/path/to/your/shared/dir/init.json",
     "poor_man_db_path": "/path/to/a/local/dir/poor_man.db",
-    "poor_man_window_corner": "bottom_right"
+    "poor_man_window_corner": "bottom_right",
+    "poor_man_persistent_db": false
 }
 ```
 
@@ -71,6 +72,9 @@ for your environment:
   (`top_left`, `top_right`, `bottom_left`, or `bottom_right`). Optional -- defaults to
   `bottom_right` if omitted, and the client rewrites this automatically whenever you use the
   Reset corner picker.
+- `poor_man_persistent_db` -- server-only. `true` keeps all lab state across server restarts.
+  `false` starts each run fresh: every occupant is cleared and labs no longer listed in
+  `init.json` are dropped, but maintenance flags are kept.
 
 Keep a real, filled-in copy of this file out of version control (it's environment-specific) --
 only the placeholder template belongs in the repo.
@@ -98,6 +102,14 @@ A small always-on-top window appears showing each lab: green means free, red mea
 (with the occupant's name shown underneath). Click a free lab's button to check it out; once
 you hold it, the same button becomes "Release".
 
+Right-click any lab to open its menu:
+
+- **Kick \<name\>** -- force-releases a lab someone else holds, after a confirmation. Disabled
+  for free labs and labs you hold.
+- **Mark under maintenance / Clear maintenance** -- flags a lab as possibly not fully
+  functional. A flagged lab shows yellow/black hazard stripes in place of its name. It can
+  still be checked out, but the client asks you to confirm first.
+
 The toolbar above the labs has three buttons:
 
 - **Reset** -- opens a small picker to snap the window to whichever screen corner you want
@@ -110,7 +122,7 @@ The toolbar above the labs has three buttons:
 ## Running the tests
 
 ```
-python3 -m unittest tests.test_server -v
+python3 -m unittest discover -s tests -v
 ```
 
 ## Packaging the client as a standalone `.exe`
@@ -130,8 +142,8 @@ that run it. Building and running it both work without admin rights.
 
 ## Notes and known limitations (v1)
 
-- Checkout is first-come-first-served; a lab can only be released by whoever currently holds
-  it.
+- Checkout is first-come-first-served. A lab is released by whoever holds it, or by anyone
+  through Kick. There are no permission checks, since every user is a trusted dev.
 - "Kill All RDP" and window corner-snapping are Windows-tested; the corner picker also works
   on Linux, but window-manager behavior can vary (Wayland compositors especially).
 - There's no client-driven setup flow; `init.json` is a static file the server reads at
