@@ -26,7 +26,10 @@ client  <--reads status.json--  shared dir  <--exports----  server
 ## Requirements
 
 Everything here is Python standard library only -- no `pip install` needed to run the server
-or the client from source. Tested against Python 3.
+or the client from source. Developed and built against Python 3.14 (the version CI uses).
+
+The client identifies you by your full name from Active Directory, so client machines must be
+domain-joined Windows machines (see [User identity](#user-identity)).
 
 ## Setup
 
@@ -47,7 +50,8 @@ the queue root), and only needs to exist before the server's first run:
 ```
 
 Re-running the server against an updated `init.json` (e.g. to add a lab) is safe -- seeding is
-idempotent and never touches an already-occupied lab.
+idempotent. With `poor_man_persistent_db: true`, existing labs keep their occupant and
+maintenance state. With `false`, occupants are cleared on startup (see step 3).
 
 ### 3. Create `poor_man.json`
 
@@ -98,7 +102,16 @@ python3 poor_man_lab_tool.py /path/to/your/poor_man.json
 Or, if a packaged `.exe` build is available (see below), just double-click it -- it looks for a
 `poor_man.json` sitting next to it automatically, no argument needed.
 
-A small always-on-top window appears showing each lab: green means free, red means occupied
+The title bar shows the version (`Lab Tools v0.1.12`, or `Lab Tools dev` when run from source
+or built locally). Until labs appear, the window shows one of two startup messages:
+
+- **Waiting for server...** -- `status.json` isn't in the queue root yet. Either the shared
+  directory isn't reachable from this machine, or the server hasn't run yet.
+- **Gathering user details...** -- the client is still looking up your full name. Labs (and
+  their buttons) only appear once it has one, so every request carries your real name. The
+  lookup retries every few seconds until it succeeds.
+
+Once both are resolved, a small always-on-top window appears showing each lab: green means free, red means occupied
 (with the occupant's name shown underneath). Click a free lab's button to check it out; once
 you hold it, the same button becomes "Release".
 
@@ -119,6 +132,21 @@ The toolbar above the labs has three buttons:
   machine. Windows only.
 - **Stay on Top** -- toggles whether the window keeps reasserting itself above other windows.
 
+## User identity
+
+The name shown on a lab you check out (and recorded in the server log) is your full name,
+looked up by `get_user.py`:
+
+- **Windows** -- your Active Directory display name, via the .NET
+  `System.DirectoryServices.AccountManagement` class run through PowerShell. This doesn't
+  need the RSAT / `Get-ADUser` module and works without admin rights. Directory names in
+  `Last, First Middle` form are shown as `First Last`.
+- **Linux** -- the full-name field from `getent passwd`. Only useful for running the client
+  from source.
+
+If the lookup fails, for example on a machine that isn't domain-joined, the client stays on
+"Gathering user details..." and keeps retrying instead of continuing without a name.
+
 ## Running the tests
 
 ```
@@ -132,15 +160,33 @@ no Python installation to run, using [PyInstaller](https://pyinstaller.org/):
 
 ```
 pip install pyinstaller
-pyinstaller --onefile --windowed --name "PoorManLabTool" poor_man_lab_tool.py
+pyinstaller PoorManLabTool.spec
 ```
 
-This has to be built on a Windows machine (PyInstaller doesn't cross-compile). The output,
-`dist/PoorManLabTool.exe`, is fully self-contained -- distribute it alongside a filled-in
-`poor_man.json` in the same folder, and nothing else needs to be installed on the machines
-that run it. Building and running it both work without admin rights.
+The build settings (single file, no console window) live in `PoorManLabTool.spec`, the same
+file CI uses. This has to be built on a Windows machine (PyInstaller doesn't cross-compile).
+The output, `dist/PoorManLabTool.exe`, is fully self-contained -- distribute it alongside a
+filled-in `poor_man.json` in the same folder, and nothing else needs to be installed on the
+machines that run it. Building and running it both work without admin rights.
 
-## Notes and known limitations (v1)
+A local build always shows version `dev`. Real version numbers come from CI.
+
+### Builds and releases (GitHub Actions)
+
+The **Build executables** workflow (`.github/workflows/build-executables.yml`) builds the
+executables in two ways:
+
+- **Manual run, any branch** -- builds the `.exe` and attaches it to the workflow run as a
+  downloadable artifact, for testing a branch before merging:
+  ```
+  gh workflow run build-executables.yml --ref <branch>
+  gh run download --name PoorManLabTool-windows
+  ```
+- **Pushing a `vX.Y.Z` tag** -- stamps the tag into `_version.py` (which is `"dev"` in the
+  repo), builds, and creates a **draft** GitHub release with the executables attached. Review
+  the draft and publish it by hand.
+
+## Notes and known limitations
 
 - Checkout is first-come-first-served. A lab is released by whoever holds it, or by anyone
   through Kick. There are no permission checks, since every user is a trusted dev.
