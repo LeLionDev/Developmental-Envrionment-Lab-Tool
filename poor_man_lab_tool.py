@@ -55,8 +55,8 @@ topmost_enabled = True
 popup_open = False  # a dialog or right-click menu is showing
 
 def reassert_topmost():
-    # skip while a dialog or menu is up, otherwise re-raising root can bury it
-    if topmost_enabled and not popup_open:
+    # skip while a dialog, menu or the corner picker is up, otherwise re-raising root can bury it
+    if topmost_enabled and not popup_open and corner_picker is None:
         root.attributes("-topmost", False)
         root.attributes("-topmost", True)
     root.after(3000, reassert_topmost)
@@ -75,6 +75,8 @@ def apply_window_geometry():
     y = 10 if "top" in WINDOW_CORNER else screen_height - window_height - 50
 
     root.geometry(f"{window_width}x{window_height}+{x}+{y}")
+    # apply it now: left pending, Windows keeps the old position when the width changes
+    root.update_idletasks()
 
 corner_picker = None
 
@@ -172,6 +174,8 @@ def load_status():
     with open(STATUS_PATH) as f:
         return json.load(f)
 
+request_failed = threading.Event()  # set off the main thread, handled by refresh_status
+
 def write_request(lab, action):
     request = {
         "action": action,
@@ -182,9 +186,13 @@ def write_request(lab, action):
     uid = uuid.uuid4().hex
     tmp_path = os.path.join(ROOT_DIR, f".req_{uid}.tmp")
     final_path = os.path.join(ROOT_DIR, f"req_{uid}.json")
-    with open(tmp_path, "w") as f:
-        json.dump(request, f)
-    os.replace(tmp_path, final_path)
+    try:
+        with open(tmp_path, "w") as f:
+            json.dump(request, f)
+        os.replace(tmp_path, final_path)
+    except OSError as e:
+        print(f"write_request failed: {e}")
+        request_failed.set()
 
 def send_request(lab, action):
     threading.Thread(target=write_request, args=(lab, action), daemon=True).start()
@@ -333,6 +341,11 @@ def refresh_status():
     global LAST_MODIFIED
 
     try_resolve_current_user()
+
+    if request_failed.is_set():
+        # the clicked button was disabled waiting for a change that will never come
+        request_failed.clear()
+        update_lab_widgets(current_status)
 
     try:
         modified = os.path.getmtime(STATUS_PATH) if os.path.exists(STATUS_PATH) else None
