@@ -52,11 +52,11 @@ title = f"Lab Tools {__version__}"
 root.title(title)
 
 topmost_enabled = True
-dialog_open = False
+popup_open = False  # a dialog or right-click menu is showing
 
 def reassert_topmost():
-    # skip while a dialog is up, otherwise re-raising root can bury the dialog behind it
-    if topmost_enabled and not dialog_open:
+    # skip while a dialog or menu is up, otherwise re-raising root can bury it
+    if topmost_enabled and not popup_open:
         root.attributes("-topmost", False)
         root.attributes("-topmost", True)
     root.after(3000, reassert_topmost)
@@ -223,13 +223,13 @@ def draw_hazard_stripes(canvas, text):
     canvas.tag_lower(backing, label)
 
 def ask_yes_no(title, message, **kwargs):
-    global dialog_open
-    dialog_open = True
+    global popup_open
+    popup_open = True
     try:
         root.lift()  # dialog is owned by root, so it stacks directly above it
         return messagebox.askyesno(title, message, parent=root, **kwargs)
     finally:
-        dialog_open = False
+        popup_open = False
 
 def confirm_kick(lab, occupant, button):
     if ask_yes_no("Force release", f"Kick {occupant} out of {lab}?"):
@@ -242,6 +242,7 @@ def confirm_maintenance_checkout(lab, button):
         handle_click(lab, "checkout", button)
 
 def show_lab_menu(lab, event):
+    global popup_open
     occupant, maintenance = lab_info(current_status, lab)
     button = lab_widgets[lab][2]
 
@@ -259,9 +260,11 @@ def show_lab_menu(lab, event):
         menu.add_command(label="⚠ Mark under maintenance",
                          command=functools.partial(send_request, lab, "maintenance_on"))
 
+    popup_open = True
     try:
-        menu.tk_popup(event.x_root, event.y_root)
+        menu.tk_popup(event.x_root, event.y_root)  # on Windows, returns once the menu closes
     finally:
+        popup_open = False
         menu.grab_release()
 
 def build_lab_widgets(status):
