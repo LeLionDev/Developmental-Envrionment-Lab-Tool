@@ -61,7 +61,15 @@ def reassert_topmost():
         root.attributes("-topmost", True)
     root.after(3000, reassert_topmost)
 
+placed_at = None  # where the app last put the window; if it's elsewhere now, the user dragged it
+
+def window_position():
+    return root.geometry().split("+", 1)[1]
+
 def apply_window_geometry():
+    global placed_at
+    if root.state() == "iconic":
+        return  # can't be placed while minimized; the <Map> binding does it on restore
     root.update_idletasks()
 
     window_width = root.winfo_reqwidth()
@@ -74,9 +82,16 @@ def apply_window_geometry():
     x = 10 if "left" in WINDOW_CORNER else screen_width - window_width - 10
     y = 10 if "top" in WINDOW_CORNER else screen_height - window_height - 50
 
+    if placed_at is not None and window_position() != placed_at:
+        root.geometry(f"{window_width}x{window_height}")
+        return
+
     root.geometry(f"{window_width}x{window_height}+{x}+{y}")
     # apply it now: left pending, Windows keeps the old position when the width changes
     root.update_idletasks()
+    placed_at = window_position()
+
+root.bind("<Map>", lambda e: apply_window_geometry() if e.widget is root else None)
 
 corner_picker = None
 
@@ -87,8 +102,9 @@ def close_corner_picker():
         corner_picker = None
 
 def move_to_corner(corner):
-    global WINDOW_CORNER
+    global WINDOW_CORNER, placed_at
     WINDOW_CORNER = corner
+    placed_at = None  # snap to the corner even if the window was dragged
     save_window_corner(corner)
     close_corner_picker()
     apply_window_geometry()

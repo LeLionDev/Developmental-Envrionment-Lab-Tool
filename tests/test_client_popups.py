@@ -111,6 +111,40 @@ class ClientPopupTestCase(unittest.TestCase):
         self.assertIn(f"+{x}+", applied[0])
         self.assertEqual(root.geometry(), applied[0])
 
+    def test_dragged_window_stays_put_until_a_corner_is_picked(self):
+        root = self.client.root
+        self.client.move_to_corner("bottom_right")
+        root.update()
+        root.geometry("+100+120")
+        root.update()
+
+        self.client.update_lab_widgets(
+            {"lab1": {"occupant": "A Very Long Display Name That Widens The Column", "maintenance": True}})
+        self.client.apply_window_geometry()
+        root.update()
+        self.assertTrue(root.geometry().endswith("+100+120"), root.geometry())
+
+        self.client.move_to_corner("top_left")
+        root.update()
+        self.assertTrue(root.geometry().endswith("+10+10"), root.geometry())
+
+    def test_window_widened_while_minimized_comes_back_in_its_corner(self):
+        root = self.client.root
+        self.client.move_to_corner("bottom_right")
+        root.update()
+        root.iconify()
+        root.update()
+
+        self.client.update_lab_widgets(
+            {"lab1": {"occupant": "A Very Long Display Name That Widens The Column", "maintenance": True}})
+        self.client.apply_window_geometry()
+        self.assertEqual(root.state(), "iconic")
+
+        root.deiconify()
+        root.update()
+        x = root.winfo_screenwidth() - root.winfo_reqwidth() - 10
+        self.assertIn(f"+{x}+", root.geometry())
+
 
 if __name__ == "__main__":
     unittest.main()
