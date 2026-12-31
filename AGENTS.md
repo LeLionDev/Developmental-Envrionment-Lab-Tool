@@ -117,6 +117,7 @@ window z-order) is fine without cross-platform fallbacks beyond not crashing.
 
 - One column per lab: name, occupant, action button. Green = free, red = occupied.
 - A lab under maintenance shows yellow/black hazard stripes in place of the name, whether it's free or occupied.
+- A lab is never narrower than its maintenance label needs. Longer names widen it and are shown in full.
 - Right-click on any part of a lab opens its menu: Kick (disabled for free labs and
   your own) and Mark / Clear maintenance.
 - Destructive or risky actions (kick, checking out a lab under maintenance) ask for confirmation.

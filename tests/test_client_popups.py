@@ -39,6 +39,28 @@ class ClientPopupTestCase(unittest.TestCase):
             self.client.reassert_topmost()
         return attributes.called
 
+    def test_maintenance_label_is_not_clipped_by_a_short_name(self):
+        root = self.client.root
+        # several labs, because the toolbar alone makes a single lab wide enough
+        self.client.build_lab_widgets(
+            {f"lab{n}": {"occupant": "Al", "maintenance": True} for n in range(1, 7)})
+        root.update()
+
+        hazard = self.client.lab_widgets["lab2"][3]
+        text = next(i for i in hazard.find_all() if hazard.type(i) == "text")
+        x1, _, x2, _ = hazard.bbox(text)
+        self.assertGreater(x1, 0)
+        self.assertLess(x2, hazard.winfo_width())
+
+    def test_long_name_is_shown_in_full(self):
+        name = "Bartholomew Montgomery-Featherstonehaugh"
+        self.client.update_lab_widgets({"lab1": {"occupant": name, "maintenance": False}})
+        self.client.root.update()
+
+        label = self.client.lab_widgets["lab1"][1]
+        self.assertEqual(label["text"], name)
+        self.assertGreaterEqual(label.winfo_width(), label.winfo_reqwidth())
+
     def test_window_is_not_raised_while_right_click_menu_is_open(self):
         raised = []
         event = types.SimpleNamespace(x_root=0, y_root=0)
