@@ -7,7 +7,7 @@ import threading
 import uuid
 from datetime import datetime
 from tkinter import *
-from tkinter import messagebox
+from tkinter import font, messagebox
 
 import get_user
 from _version import __version__
@@ -222,6 +222,9 @@ OCCUPIED_BG = "#c62828"
 HAZARD_YELLOW = "#f9d71c"
 HAZARD_BLACK = "#111111"
 HAZARD_STRIPE_WIDTH = 8
+HAZARD_FONT = ("Arial", 10, "bold")
+HAZARD_TEXT_MARGIN = 4
+LAB_PADX = 15
 
 current_status = {}
 
@@ -232,6 +235,14 @@ def lab_info(status, lab):
         return info.get("occupant"), info.get("maintenance", False)
     return info, False
 
+def hazard_text(lab):
+    return f"⚠ {lab} ⚠"
+
+def min_lab_width(lab):
+    # room for the whole maintenance label plus a stripe on each side
+    text_width = font.Font(font=HAZARD_FONT).measure(hazard_text(lab))
+    return text_width + 2 * (HAZARD_TEXT_MARGIN + HAZARD_STRIPE_WIDTH)
+
 def draw_hazard_stripes(canvas, text):
     canvas.delete("all")
     w, h = canvas.winfo_width(), canvas.winfo_height()
@@ -241,9 +252,9 @@ def draw_hazard_stripes(canvas, text):
         canvas.create_polygon(x, h, x + HAZARD_STRIPE_WIDTH, h,
                               x + HAZARD_STRIPE_WIDTH + h, 0, x + h, 0,
                               fill=HAZARD_BLACK, outline="")
-    label = canvas.create_text(w // 2, h // 2, text=text, fill=HAZARD_YELLOW, font=("Arial", 10, "bold"))
+    label = canvas.create_text(w // 2, h // 2, text=text, fill=HAZARD_YELLOW, font=HAZARD_FONT)
     x1, y1, x2, y2 = canvas.bbox(label)
-    backing = canvas.create_rectangle(x1 - 4, y1, x2 + 4, y2, fill=HAZARD_BLACK, outline="")
+    backing = canvas.create_rectangle(x1 - HAZARD_TEXT_MARGIN, y1, x2 + HAZARD_TEXT_MARGIN, y2, fill=HAZARD_BLACK, outline="")
     canvas.tag_lower(backing, label)
 
 def ask_yes_no(title, message, **kwargs):
@@ -295,20 +306,23 @@ def build_lab_widgets(status):
     placeholder_label.grid_forget()
     toolbar.grid_configure(columnspan=len(status))
     for i, lab in enumerate(sorted(status)):
+        # short names would otherwise clip the maintenance label; longer names still widen the lab
+        root.grid_columnconfigure(i, minsize=min_lab_width(lab) + 2 * LAB_PADX)
+
         name_label = Label(root, text=lab, font=("Arial", 10, "bold"), fg="white")
-        name_label.grid(row=1, column=i, padx=(15, 15), pady=(8, 0), sticky="ew")
+        name_label.grid(row=1, column=i, padx=LAB_PADX, pady=(8, 0), sticky="ew")
 
         occupant_label = Label(root, anchor="center")
-        occupant_label.grid(row=2, column=i, padx=(15, 15), pady=(0, 4), sticky="ew")
+        occupant_label.grid(row=2, column=i, padx=LAB_PADX, pady=(0, 4), sticky="ew")
 
         button = Button(root)
-        button.grid(row=3, column=i, padx=(15, 15), pady=(0, 8), sticky="ew")
+        button.grid(row=3, column=i, padx=LAB_PADX, pady=(0, 8), sticky="ew")
 
         # shares name_label's grid cell; swapped in when the lab is under maintenance
         hazard = Canvas(root, width=1, height=name_label.winfo_reqheight(), highlightthickness=0)
-        hazard.grid(row=1, column=i, padx=(15, 15), pady=(8, 0), sticky="ew")
+        hazard.grid(row=1, column=i, padx=LAB_PADX, pady=(8, 0), sticky="ew")
         hazard.grid_remove()
-        hazard.bind("<Configure>", lambda e, c=hazard, t=f"⚠ {lab} ⚠": draw_hazard_stripes(c, t))
+        hazard.bind("<Configure>", lambda e, c=hazard, t=hazard_text(lab): draw_hazard_stripes(c, t))
 
         # Button-2 = middle click (Win/Linux), Button-3 = right click (Win/Linux); swapped on macOS
         for widget in (name_label, hazard, occupant_label, button):
