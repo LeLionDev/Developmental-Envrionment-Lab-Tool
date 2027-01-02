@@ -4,6 +4,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import tkinter
 import types
 import unittest
@@ -57,6 +58,92 @@ class ClientPopupTestCase(unittest.TestCase):
 
         self.assertEqual(raised, [False])
         self.assertTrue(self.raises_window())
+
+    def test_window_is_not_raised_while_corner_picker_is_open(self):
+        self.client.show_corner_picker()
+        self.assertFalse(self.raises_window())
+
+        self.client.close_corner_picker()
+        self.assertTrue(self.raises_window())
+
+    def test_button_works_again_after_a_request_could_not_be_written(self):
+        button = self.client.lab_widgets["lab1"][2]
+        self.client.update_lab_widgets({"lab1": {"occupant": None, "maintenance": False}})
+
+        class InlineThread:
+            def __init__(self, target, args, daemon):
+                self.start = lambda: target(*args)
+
+        with mock.patch.object(self.client.threading, "Thread", InlineThread), \
+                mock.patch.object(self.client, "ROOT_DIR", os.path.join(self.client.ROOT_DIR, "missing")):
+            button.invoke()
+        self.assertEqual(str(button["state"]), "disabled")
+
+        self.client.refresh_status()
+        self.assertEqual(str(button["state"]), "normal")
+
+    def test_window_is_resized_and_moved_together_when_it_gets_wider(self):
+        def settle():
+            for _ in range(10):
+                root.update()
+                time.sleep(0.05)
+
+        def widen():
+            self.client.update_lab_widgets(
+                {"lab1": {"occupant": "A Very Long Display Name That Widens The Column", "maintenance": True}})
+            self.client.apply_window_geometry()
+            applied.append(root.geometry())
+
+        root = self.client.root
+        applied = []
+        self.client.WINDOW_CORNER = "bottom_right"
+        self.client.apply_window_geometry()
+        settle()
+        width = root.winfo_width()
+
+        # a resize left pending here is what loses the new position on Windows
+        root.after(0, widen)
+        settle()
+
+        self.assertGreater(root.winfo_reqwidth(), width)
+        x = root.winfo_screenwidth() - root.winfo_reqwidth() - 10
+        self.assertTrue(applied[0].startswith(f"{root.winfo_reqwidth()}x"), applied)
+        self.assertIn(f"+{x}+", applied[0])
+        self.assertEqual(root.geometry(), applied[0])
+
+    def test_dragged_window_stays_put_until_a_corner_is_picked(self):
+        root = self.client.root
+        self.client.move_to_corner("bottom_right")
+        root.update()
+        root.geometry("+100+120")
+        root.update()
+
+        self.client.update_lab_widgets(
+            {"lab1": {"occupant": "A Very Long Display Name That Widens The Column", "maintenance": True}})
+        self.client.apply_window_geometry()
+        root.update()
+        self.assertTrue(root.geometry().endswith("+100+120"), root.geometry())
+
+        self.client.move_to_corner("top_left")
+        root.update()
+        self.assertTrue(root.geometry().endswith("+10+10"), root.geometry())
+
+    def test_window_widened_while_minimized_comes_back_in_its_corner(self):
+        root = self.client.root
+        self.client.move_to_corner("bottom_right")
+        root.update()
+        root.iconify()
+        root.update()
+
+        self.client.update_lab_widgets(
+            {"lab1": {"occupant": "A Very Long Display Name That Widens The Column", "maintenance": True}})
+        self.client.apply_window_geometry()
+        self.assertEqual(root.state(), "iconic")
+
+        root.deiconify()
+        root.update()
+        x = root.winfo_screenwidth() - root.winfo_reqwidth() - 10
+        self.assertIn(f"+{x}+", root.geometry())
 
 
 if __name__ == "__main__":

@@ -96,7 +96,7 @@ These must always hold. A change that breaks one is wrong even if its tests pass
 2. Maintenance never blocks checkout on the server. The client warns and asks for confirmation; the server just records it.
 3. A restart never clears maintenance flags.
 4. A client can't release a lab it doesn't hold except through `force_release`.
-5. Confirmation dialogs and the right-click menu always appear above the client window and
+5. Confirmation dialogs, the right-click menu and the corner picker always appear above the client window and
    are never covered by the stay-on-top re-raise.
 6. The client never shows actions before it knows who the user is.
 7. The client stays responsive. Network, identity and file work run off the Tk main thread.

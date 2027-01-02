@@ -55,13 +55,21 @@ topmost_enabled = True
 popup_open = False  # a dialog or right-click menu is showing
 
 def reassert_topmost():
-    # skip while a dialog or menu is up, otherwise re-raising root can bury it
-    if topmost_enabled and not popup_open:
+    # skip while a dialog, menu or the corner picker is up, otherwise re-raising root can bury it
+    if topmost_enabled and not popup_open and corner_picker is None:
         root.attributes("-topmost", False)
         root.attributes("-topmost", True)
     root.after(3000, reassert_topmost)
 
+placed_at = None  # where the app last put the window; if it's elsewhere now, the user dragged it
+
+def window_position():
+    return root.geometry().split("+", 1)[1]
+
 def apply_window_geometry():
+    global placed_at
+    if root.state() == "iconic":
+        return  # can't be placed while minimized; the <Map> binding does it on restore
     root.update_idletasks()
 
     window_width = root.winfo_reqwidth()
@@ -74,7 +82,16 @@ def apply_window_geometry():
     x = 10 if "left" in WINDOW_CORNER else screen_width - window_width - 10
     y = 10 if "top" in WINDOW_CORNER else screen_height - window_height - 50
 
+    if placed_at is not None and window_position() != placed_at:
+        root.geometry(f"{window_width}x{window_height}")
+        return
+
     root.geometry(f"{window_width}x{window_height}+{x}+{y}")
+    # apply it now: left pending, Windows keeps the old position when the width changes
+    root.update_idletasks()
+    placed_at = window_position()
+
+root.bind("<Map>", lambda e: apply_window_geometry() if e.widget is root else None)
 
 corner_picker = None
 
@@ -85,8 +102,9 @@ def close_corner_picker():
         corner_picker = None
 
 def move_to_corner(corner):
-    global WINDOW_CORNER
+    global WINDOW_CORNER, placed_at
     WINDOW_CORNER = corner
+    placed_at = None  # snap to the corner even if the window was dragged
     save_window_corner(corner)
     close_corner_picker()
     apply_window_geometry()
@@ -172,6 +190,8 @@ def load_status():
     with open(STATUS_PATH) as f:
         return json.load(f)
 
+request_failed = threading.Event()  # set off the main thread, handled by refresh_status
+
 def write_request(lab, action):
     request = {
         "action": action,
@@ -182,9 +202,13 @@ def write_request(lab, action):
     uid = uuid.uuid4().hex
     tmp_path = os.path.join(ROOT_DIR, f".req_{uid}.tmp")
     final_path = os.path.join(ROOT_DIR, f"req_{uid}.json")
-    with open(tmp_path, "w") as f:
-        json.dump(request, f)
-    os.replace(tmp_path, final_path)
+    try:
+        with open(tmp_path, "w") as f:
+            json.dump(request, f)
+        os.replace(tmp_path, final_path)
+    except OSError as e:
+        print(f"write_request failed: {e}")
+        request_failed.set()
 
 def send_request(lab, action):
     threading.Thread(target=write_request, args=(lab, action), daemon=True).start()
@@ -333,6 +357,11 @@ def refresh_status():
     global LAST_MODIFIED
 
     try_resolve_current_user()
+
+    if request_failed.is_set():
+        # the clicked button was disabled waiting for a change that will never come
+        request_failed.clear()
+        update_lab_widgets(current_status)
 
     try:
         modified = os.path.getmtime(STATUS_PATH) if os.path.exists(STATUS_PATH) else None
